@@ -57,6 +57,7 @@ import com.example.alarm.AlarmScheduler
 import com.example.data.AppSettingsEntity
 import com.example.ui.components.BACKGROUND_ANIMATION_OPTIONS
 import com.example.ui.components.HsvColorPicker
+import com.example.ui.components.normalizeAnimationKey
 import com.example.ui.theme.LocalSolsticeAccent
 import com.example.ui.theme.LocalSolsticeOnAccent
 import com.example.ui.theme.solsticeSwitchColors
@@ -217,11 +218,12 @@ fun SettingsScreen(
                     Text(if (settings.globalBgImageUri.isBlank()) "Choose Image" else "Change Image")
                 }
 
+                val normalizedGlobalAnim = normalizeAnimationKey(settings.globalBgAnimation)
                 SettingsToggleRow("Background Animation", settings.globalBgAnimationEnabled) { enabled ->
-                    val nextAnim = if (enabled && (settings.globalBgAnimation == "none" || settings.globalBgAnimation.isBlank())) {
-                        "waves"
+                    val nextAnim = if (enabled && normalizedGlobalAnim == "none") {
+                        "aurora"
                     } else {
-                        settings.globalBgAnimation
+                        normalizedGlobalAnim
                     }
                     onUpdateSettings(
                         settings.copy(
@@ -233,7 +235,7 @@ fun SettingsScreen(
                 if (settings.globalBgAnimationEnabled) {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(BACKGROUND_ANIMATION_OPTIONS) { (key, label) ->
-                            val selected = settings.globalBgAnimation == key
+                            val selected = normalizedGlobalAnim == key
                             FilterChip(
                                 selected = selected,
                                 onClick = { onUpdateSettings(settings.copy(globalBgAnimation = key)) },
@@ -283,7 +285,7 @@ fun SettingsScreen(
                 SettingsToggleRow("Vibration", settings.vibrateDefault) {
                     onUpdateSettings(settings.copy(vibrateDefault = it))
                 }
-                SettingsToggleRow("Alarm Waveform Sync", settings.ringWaveformEnabled) {
+                SettingsToggleRow("Audio-Reactive Animation", settings.ringWaveformEnabled) {
                     onUpdateSettings(settings.copy(ringWaveformEnabled = it))
                 }
             }

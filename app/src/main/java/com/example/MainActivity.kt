@@ -238,10 +238,17 @@ private fun SolsticeClockApp(viewModel: ClockViewModel) {
                                 defaultSoundUri = settings.defaultSoundUri,
                                 ringWaveformEnabled = settings.ringWaveformEnabled,
                                 isAlertActive = activeAlert != null,
-                                onToggleAlarm = viewModel::toggleAlarm,
+                                onToggleAlarm = { alarm, enabled ->
+                                    viewModel.toggleAlarm(alarm, enabled)
+                                    if (enabled) {
+                                        val msg = AlarmScheduler.formatAlarmSavedMessage(alarm, settings.use24Hour)
+                                        scope.launch { snackbarHostState.showSnackbar(msg) }
+                                    }
+                                },
                                 onSaveAlarm = {
                                     viewModel.saveAlarm(it)
-                                    scope.launch { snackbarHostState.showSnackbar("Alarm saved") }
+                                    val msg = AlarmScheduler.formatAlarmSavedMessage(it, settings.use24Hour)
+                                    scope.launch { snackbarHostState.showSnackbar(msg) }
                                 },
                                 onDeleteAlarm = {
                                     viewModel.deleteAlarm(it)

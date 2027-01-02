@@ -129,6 +129,7 @@ import com.example.ui.components.HsvColorPicker
 import com.example.ui.components.InlineAlarmTimeEditor
 import com.example.ui.components.InlineTimeSegment
 import com.example.ui.components.RingAlertState
+import com.example.ui.components.normalizeAnimationKey
 import com.example.ui.theme.AuroraEmerald
 import com.example.ui.theme.CoralPulse
 import com.example.ui.theme.LocalSolsticeAccent
@@ -1060,6 +1061,9 @@ private fun AlarmEditorContent(
     val dateSummary = remember(hour24, minute, repeatMask, targetDateYmd) {
         AlarmScheduler.formatAlarmDateSummary(hour24, minute, repeatMask, targetDateYmd)
     }
+    val editorCountdown = remember(hour24, minute, repeatMask, targetDateYmd) {
+        AlarmScheduler.formatAlarmEditorCountdown(hour24, minute, repeatMask, targetDateYmd)
+    }
 
     val amPmButtons: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.testTag("alarm_ampm_picker")) {
@@ -1219,12 +1223,21 @@ private fun AlarmEditorContent(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = dateSummary,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = if (targetDateYmd > 0 && repeatMask == 0) visAccent else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f)
-                    )
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = dateSummary,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = if (targetDateYmd > 0 && repeatMask == 0) visAccent else MaterialTheme.colorScheme.onSurface
+                        )
+                        if (editorCountdown != null) {
+                            Text(
+                                text = editorCountdown,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = AuroraEmerald,
+                                modifier = Modifier.testTag("alarm_editor_countdown")
+                            )
+                        }
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (targetDateYmd > 0 && repeatMask == 0) {
                             IconButton(
@@ -1466,7 +1479,8 @@ private fun AlarmEditorContent(
                     Spacer(Modifier.width(6.dp))
                     Text(if (bgImageUri.isBlank()) "Pick Image" else "Change Image")
                 }
-                val animEnabled = bgAnimation != "none" && bgAnimation.isNotBlank()
+                val normalizedAnim = normalizeAnimationKey(bgAnimation)
+                val animEnabled = normalizedAnim != "none"
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1477,7 +1491,7 @@ private fun AlarmEditorContent(
                         checked = animEnabled,
                         onCheckedChange = { on ->
                             bgAnimation = if (on) {
-                                if (bgAnimation == "none" || bgAnimation.isBlank()) "waves" else bgAnimation
+                                if (normalizedAnim == "none") "aurora" else normalizedAnim
                             } else {
                                 "none"
                             }
@@ -1490,7 +1504,7 @@ private fun AlarmEditorContent(
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(BACKGROUND_ANIMATION_OPTIONS) { (k, lbl) ->
                             FilterChip(
-                                selected = bgAnimation == k,
+                                selected = normalizedAnim == k,
                                 onClick = { bgAnimation = k },
                                 label = { Text(lbl) },
                                 colors = FilterChipDefaults.filterChipColors(

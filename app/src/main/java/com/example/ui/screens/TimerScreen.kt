@@ -112,6 +112,7 @@ import com.example.ui.components.HsvColorPicker
 import com.example.ui.components.InlineTimeSegment
 import com.example.ui.components.InlineTimerDurationEditor
 import com.example.ui.components.RingAlertState
+import com.example.ui.components.normalizeAnimationKey
 import com.example.ui.theme.AuroraEmerald
 import com.example.ui.theme.CoralPulse
 import com.example.ui.theme.JetBrainsMonoFamily
@@ -480,7 +481,8 @@ fun TimerScreen(
                             bgAnimation = draft.bgAnimation,
                             soundName = draft.soundName,
                             soundUri = draft.soundUri,
-                            waveformEnabled = ringWaveformEnabled
+                            waveformEnabled = ringWaveformEnabled,
+                            durationLabel = AlarmScheduler.formatDurationCompact(draft.durationMs)
                         )
                     )
                 }
@@ -1026,7 +1028,8 @@ private fun TimerEditorContent(
                     Spacer(Modifier.width(6.dp))
                     Text(if (bgImageUri.isBlank()) "Pick Image" else "Change Image")
                 }
-                val animEnabled = bgAnimation != "none" && bgAnimation.isNotBlank()
+                val normalizedAnim = normalizeAnimationKey(bgAnimation)
+                val animEnabled = normalizedAnim != "none"
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1037,7 +1040,7 @@ private fun TimerEditorContent(
                         checked = animEnabled,
                         onCheckedChange = { on ->
                             bgAnimation = if (on) {
-                                if (bgAnimation == "none" || bgAnimation.isBlank()) "waves" else bgAnimation
+                                if (normalizedAnim == "none") "aurora" else normalizedAnim
                             } else {
                                 "none"
                             }
@@ -1050,7 +1053,7 @@ private fun TimerEditorContent(
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(BACKGROUND_ANIMATION_OPTIONS) { (k, lbl) ->
                             FilterChip(
-                                selected = bgAnimation == k,
+                                selected = normalizedAnim == k,
                                 onClick = { bgAnimation = k },
                                 label = { Text(lbl) },
                                 colors = FilterChipDefaults.filterChipColors(

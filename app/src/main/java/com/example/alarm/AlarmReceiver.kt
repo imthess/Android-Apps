@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
 import android.os.Build
+import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -71,6 +72,7 @@ class AlarmReceiver : BroadcastReceiver() {
                     .ifBlank { "Timer" }
                 val soundName = intent.getStringExtra(AlarmScheduler.EXTRA_SOUND_NAME).orEmpty().ifBlank { "Default" }
                 val soundUri = intent.getStringExtra(AlarmScheduler.EXTRA_SOUND_URI).orEmpty()
+                val extraDurationMs = intent.getLongExtra(AlarmScheduler.EXTRA_TIMER_DURATION_MS, 0L).coerceAtLeast(0L)
                 val notifId = id.toInt() + 800
                 AlarmScheduler.stopPreview()
 
@@ -81,6 +83,10 @@ class AlarmReceiver : BroadcastReceiver() {
                             val db = AppDatabase.getInstance(context)
                             val timer = db.timerDao().getById(id)
                             val settings = db.appSettingsDao().get()
+                            val effectiveDurationMs = timer?.durationMs?.takeIf { it > 0L } ?: extraDurationMs
+                            val durationLabel = if (effectiveDurationMs > 0L) {
+                                AlarmScheduler.formatDurationCompact(effectiveDurationMs)
+                            } else ""
                             if (timer != null && timer.isRunning) {
                                 db.timerDao().insert(timer.copy(isRunning = false, remainingMs = timer.durationMs, endAtEpochMs = 0L))
                             }
@@ -91,29 +97,31 @@ class AlarmReceiver : BroadcastReceiver() {
                                     isTimer = true,
                                     bgColorArgb = timer?.bgColorArgb ?: 0xFF060A14,
                                     bgImageUri = timer?.bgImageUri.orEmpty(),
-                                    bgAnimation = timer?.bgAnimation ?: "waves",
+                                    bgAnimation = timer?.bgAnimation ?: "aurora",
                                     soundName = soundName,
                                     soundUri = soundUri,
                                     waveformEnabled = settings?.ringWaveformEnabled ?: true,
-                                    alarmId = -1L,
                                     notifId = notifId,
-                                    vibrate = true
+                                    vibrate = true,
+                                    durationLabel = durationLabel
                                 )
                             )
-                            triggerVibration(context)
+                            startVibration(context)
                         } finally {
                             pendingResult.finish()
                         }
                     }
                 } else {
-                    triggerVibration(context)
+                    val durationLabel = if (extraDurationMs > 0L) {
+                        AlarmScheduler.formatDurationCompact(extraDurationMs)
+                    } else ""
                     AlarmScheduler.startActiveRingtone(context, soundName, soundUri)
                     showNotification(
                         context = context,
                         nm = nm,
                         notifId = notifId,
                         title = "$label — Done",
-                        body = "Tap to open",
+                        body = if (durationLabel.isNotBlank()) "Active for $durationLabel · Tap to dismiss" else "Tap to dismiss",
                         alarmId = id,
                         snoozeMin = 0,
                         remainingCount = 0,
@@ -122,6 +130,7 @@ class AlarmReceiver : BroadcastReceiver() {
                         soundUri = soundUri,
                         allowSnooze = false
                     )
+                    startVibration(context)
                 }
             }
 
@@ -183,9 +192,8 @@ class AlarmReceiver : BroadcastReceiver() {
                                     snoozeRemaining = remaining
                                 )
                             )
-                            if (vibrate) triggerVibration(context)
+                            if (vibrate) startVibration(context)
                         } else {
-                            if (vibrate) triggerVibration(context)
                             AlarmScheduler.startActiveRingtone(context, soundName, soundUri)
                             showNotification(
                                 context = context,
@@ -201,6 +209,7 @@ class AlarmReceiver : BroadcastReceiver() {
                                 soundUri = soundUri,
                                 allowSnooze = remaining != 0
                             )
+                            if (vibrate) startVibration(context)
                         }
                     } finally {
                         pendingResult.finish()
@@ -211,33 +220,47 @@ class AlarmReceiver : BroadcastReceiver() {
     }
 
     companion object {
-        fun stopVibration(context: Context) {
-            runCatching {
-                val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
-                } else {
-                    @Suppress("DEPRECATION")
-                    context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-                }
-                vibrator?.cancel()
-            }
-        }
-    }
+        private val ALARM_VIBRATION_PATTERN = longArrayOf(0L, 650L, 450L)
 
-    private fun triggerVibration(context: Context) {
-        val pattern = longArrayOf(0, 400, 200, 400, 200, 400)
-        val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        private fun getVibrator(context: Context): Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
         } else {
             @Suppress("DEPRECATION")
             context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-        } ?: return
+        }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            vibrator.vibrate(VibrationEffect.createWaveform(pattern, -1))
-        } else {
-            @Suppress("DEPRECATION")
-            vibrator.vibrate(pattern, -1)
+        fun startVibration(context: Context) {
+            runCatching {
+                val vibrator = getVibrator(context.applicationContext) ?: return
+                if (!vibrator.hasVibrator()) return
+                vibrator.cancel()
+                when {
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> {
+                        val attrs = VibrationAttributes.Builder()
+                            .setUsage(VibrationAttributes.USAGE_ALARM)
+                            .build()
+                        vibrator.vibrate(VibrationEffect.createWaveform(ALARM_VIBRATION_PATTERN, 0), attrs)
+                    }
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.O -> {
+                        val audioAttrs = AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ALARM)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build()
+                        @Suppress("DEPRECATION")
+                        vibrator.vibrate(VibrationEffect.createWaveform(ALARM_VIBRATION_PATTERN, 0), audioAttrs)
+                    }
+                    else -> {
+                        @Suppress("DEPRECATION")
+                        vibrator.vibrate(ALARM_VIBRATION_PATTERN, 0)
+                    }
+                }
+            }
+        }
+
+        fun stopVibration(context: Context) {
+            runCatching {
+                getVibrator(context.applicationContext)?.cancel()
+            }
         }
     }
 
@@ -256,7 +279,7 @@ class AlarmReceiver : BroadcastReceiver() {
         allowSnooze: Boolean
     ) {
         if (nm == null) return
-        val channelId = "solstice_alerts_channel_v2"
+        val channelId = "solstice_alerts_channel_v3"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val attrs = AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_ALARM)
@@ -267,7 +290,7 @@ class AlarmReceiver : BroadcastReceiver() {
                 "Alarms & Timers",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                enableVibration(vibrate)
+                enableVibration(false)
                 setSound(null, attrs)
             }
             nm.createNotificationChannel(channel)
@@ -299,6 +322,7 @@ class AlarmReceiver : BroadcastReceiver() {
             .setContentText(body)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setOngoing(true)
             .setAutoCancel(true)
             .setContentIntent(openAppIntent)
             .setDeleteIntent(dismissPending)

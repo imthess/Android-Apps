@@ -38,6 +38,7 @@ object AlarmScheduler {
     const val EXTRA_SOUND_NAME = "extra_sound_name"
     const val EXTRA_SOUND_URI = "extra_sound_uri"
     const val EXTRA_TIMER_ID = "extra_timer_id"
+    const val EXTRA_TIMER_DURATION_MS = "extra_timer_duration_ms"
 
     val AVAILABLE_SOUNDS = listOf(
         "Default",
@@ -478,6 +479,15 @@ object AlarmScheduler {
         return candidate.apply { add(Calendar.DAY_OF_YEAR, 1) }.timeInMillis
     }
 
+    fun formatDurationCompact(durationMs: Long): String {
+        val totalSec = durationMs.coerceAtLeast(0L) / 1000L
+        val h = totalSec / 3600L
+        val m = (totalSec % 3600L) / 60L
+        val s = totalSec % 60L
+        return if (h > 0) String.format(Locale.US, "%d:%02d:%02d", h, m, s)
+        else String.format(Locale.US, "%02d:%02d", m, s)
+    }
+
     fun formatCountdown(targetMillis: Long, nowMillis: Long = System.currentTimeMillis()): String {
         val diffMin = ((targetMillis - nowMillis).coerceAtLeast(0L) + 30_000L) / 60_000L
         if (diffMin <= 0L) return "< 1m"
@@ -489,6 +499,61 @@ object AlarmScheduler {
             if (hours > 0) append("${hours}h ")
             if (mins > 0 || (days == 0L && hours == 0L)) append("${mins}m")
         }.trim()
+    }
+
+    /**
+     * Same date: shows how much time is left ("Alarm in 3h 25m").
+     * Different date: shows time and date ("Alarm set for 7:00 AM, Sat, 3 Jan").
+     */
+    fun formatAlarmSavedMessage(
+        alarm: AlarmEntity,
+        use24Hour: Boolean,
+        nowMillis: Long = System.currentTimeMillis()
+    ): String {
+        val normalizedDate = normalizeTargetDateForSave(
+            hour24 = alarm.hour,
+            minute = alarm.minute,
+            repeatDaysMask = alarm.repeatDaysMask,
+            targetDateYmd = alarm.targetDateYmd,
+            nowMillis = nowMillis
+        )
+        val normalizedAlarm = alarm.copy(enabled = true, targetDateYmd = normalizedDate)
+        val nextTrigger = computeNextTriggerMillis(normalizedAlarm, nowMillis)
+        val nowCal = Calendar.getInstance().apply { timeInMillis = nowMillis }
+        val targetCal = Calendar.getInstance().apply { timeInMillis = nextTrigger }
+        val sameDate = ymdFromCalendar(nowCal) == ymdFromCalendar(targetCal)
+        return if (sameDate) {
+            "Alarm in ${formatCountdown(nextTrigger, nowMillis)}"
+        } else {
+            val (t, ap) = formatTimeParts(alarm.hour, alarm.minute, use24Hour)
+            val timeText = if (ap.isBlank()) t else "$t $ap"
+            val dateText = formatYmdShort(ymdFromCalendar(targetCal), nowMillis)
+            "Alarm set for $timeText, $dateText"
+        }
+    }
+
+    fun formatAlarmEditorCountdown(
+        hour24: Int,
+        minute: Int,
+        repeatDaysMask: Int,
+        targetDateYmd: Int,
+        nowMillis: Long = System.currentTimeMillis()
+    ): String? {
+        val draft = AlarmEntity(
+            hour = hour24.coerceIn(0, 23),
+            minute = minute.coerceIn(0, 59),
+            enabled = true,
+            repeatDaysMask = repeatDaysMask,
+            targetDateYmd = normalizeTargetDateForSave(hour24, minute, repeatDaysMask, targetDateYmd, nowMillis)
+        )
+        val nextTrigger = computeNextTriggerMillis(draft, nowMillis)
+        val nowCal = Calendar.getInstance().apply { timeInMillis = nowMillis }
+        val targetCal = Calendar.getInstance().apply { timeInMillis = nextTrigger }
+        return if (ymdFromCalendar(nowCal) == ymdFromCalendar(targetCal)) {
+            "Rings in ${formatCountdown(nextTrigger, nowMillis)}"
+        } else {
+            null
+        }
     }
 
     fun formatRepeatSummary(mask: Int): String {
@@ -566,7 +631,8 @@ object AlarmScheduler {
         label: String,
         endAtEpochMs: Long,
         soundName: String = "Default",
-        soundUri: String = ""
+        soundUri: String = "",
+        durationMs: Long = 0L
     ) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
         val intent = Intent(context, AlarmReceiver::class.java).apply {
@@ -575,6 +641,7 @@ object AlarmScheduler {
             putExtra(EXTRA_ALARM_LABEL, label.ifBlank { "Timer" })
             putExtra(EXTRA_SOUND_NAME, soundName)
             putExtra(EXTRA_SOUND_URI, soundUri)
+            putExtra(EXTRA_TIMER_DURATION_MS, durationMs.coerceAtLeast(0L))
         }
         val pending = PendingIntent.getBroadcast(
             context,

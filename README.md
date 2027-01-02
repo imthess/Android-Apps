@@ -11,7 +11,7 @@ A lightweight, customizable Android clock app built with Kotlin, Jetpack Compose
 - Multiple countdown timers with inline keypad entry, custom finish screens, and multi-select controls
 - Precision stopwatch with live lap tracking and saved local run history
 - Interactive day/night world map with live weather updates, optional location tracking, and offline fallback
-- Light/dark modes, full HSV custom color themes, 11 animated backgrounds, and minimal home screen widgets
+- Light/dark modes, full HSV custom color themes, 8 animated backgrounds, and minimal home screen widgets
 
 ## Download
 

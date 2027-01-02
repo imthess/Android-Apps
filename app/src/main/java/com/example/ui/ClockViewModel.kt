@@ -127,7 +127,8 @@ class ClockViewModel(application: Application) : AndroidViewModel(application) {
                             soundUri = timer.soundUri,
                             waveformEnabled = settings.value.ringWaveformEnabled,
                             notifId = timer.id.toInt() + 800,
-                            vibrate = true
+                            vibrate = true,
+                            durationLabel = AlarmScheduler.formatDurationCompact(timer.durationMs)
                         )
                     }
                 }
@@ -306,7 +307,7 @@ class ClockViewModel(application: Application) : AndroidViewModel(application) {
                 val rem = timer.remainingMs.takeIf { it > 0L } ?: timer.durationMs
                 val endAt = now + rem
                 val savedId = repository.saveTimer(timer.copy(isRunning = true, remainingMs = rem, endAtEpochMs = endAt))
-                AlarmScheduler.scheduleTimer(getApplication(), savedId, timer.label, endAt, timer.soundName, timer.soundUri)
+                AlarmScheduler.scheduleTimer(getApplication(), savedId, timer.label, endAt, timer.soundName, timer.soundUri, timer.durationMs)
             }
         }
     }
@@ -324,8 +325,9 @@ class ClockViewModel(application: Application) : AndroidViewModel(application) {
     fun addMinuteToTimer(timer: TimerEntity) {
         viewModelScope.launch {
             val newEnd = timer.endAtEpochMs + 60_000L
-            repository.saveTimer(timer.copy(endAtEpochMs = newEnd, durationMs = timer.durationMs + 60_000L))
-            AlarmScheduler.scheduleTimer(getApplication(), timer.id, timer.label, newEnd, timer.soundName, timer.soundUri)
+            val newDuration = timer.durationMs + 60_000L
+            repository.saveTimer(timer.copy(endAtEpochMs = newEnd, durationMs = newDuration))
+            AlarmScheduler.scheduleTimer(getApplication(), timer.id, timer.label, newEnd, timer.soundName, timer.soundUri, newDuration)
         }
     }
 
@@ -350,7 +352,7 @@ class ClockViewModel(application: Application) : AndroidViewModel(application) {
                     val rem = timer.remainingMs.takeIf { it > 0L } ?: timer.durationMs
                     val endAt = now + rem
                     val savedId = repository.saveTimer(timer.copy(isRunning = true, remainingMs = rem, endAtEpochMs = endAt))
-                    AlarmScheduler.scheduleTimer(app, savedId, timer.label, endAt, timer.soundName, timer.soundUri)
+                    AlarmScheduler.scheduleTimer(app, savedId, timer.label, endAt, timer.soundName, timer.soundUri, timer.durationMs)
                 }
             }
         }
