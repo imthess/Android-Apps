@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-apk:
@@ -71,3 +71,19 @@ jobs:
           name: Clock-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      - name: Publish APK Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk Clock.apk
+          TAG="build-${{ github.run_number }}"
+          TITLE="Clock build ${{ github.run_number }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" Clock.apk --clobber
+          else
+            gh release create "$TAG" Clock.apk \
+              --title "$TITLE" \
+              --notes "Automated APK build from commit ${GITHUB_SHA::7}." \
+              --latest
+          fi
