@@ -21,7 +21,7 @@ data class AlarmEntity(
     val snoozeMaxCount: Int = 3,
     val soundName: String = "Aurora",
     val soundUri: String = "",
-    val bgColorArgb: Long = 0xFF0F172A,
+    val bgColorArgb: Long = 0L,
     val bgImageUri: String = "",
     /** none | pulse | aurora | ripple | stars | rain */
     val bgAnimation: String = "aurora",
@@ -85,7 +85,7 @@ data class TimerEntity(
     val endAtEpochMs: Long = 0L,
     val soundName: String = "Solar Chime",
     val soundUri: String = "",
-    val bgColorArgb: Long = 0xFF1E1B4B,
+    val bgColorArgb: Long = 0L,
     val bgImageUri: String = "",
     val bgAnimation: String = "pulse",
     val isSavedPreset: Boolean = false,

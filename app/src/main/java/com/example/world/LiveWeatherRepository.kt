@@ -37,8 +37,9 @@ data class ResolvedWeatherResult(
     val sunriseText: String? = null,
     val sunsetText: String? = null
 ) {
-    fun formatUpdatedBadge(): String {
-        val t = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(updatedAtMs))
+    fun formatUpdatedBadge(is24Hour: Boolean = false): String {
+        val pattern = if (is24Hour) "HH:mm" else "h:mm a"
+        val t = SimpleDateFormat(pattern, Locale.getDefault()).format(Date(updatedAtMs))
         return when (source) {
             WeatherDataSource.LIVE_ONLINE -> "Live • Updated $t"
             WeatherDataSource.OFFLINE_FORECAST_CACHE -> "Offline • Last updated $t"
@@ -241,7 +242,7 @@ class LiveWeatherRepository(
             val tzId = root.optString("timezone", city.zoneId)
             val tz = SolarCalculator.resolveTimeZone(tzId, safeLon)
             val isoParser = SimpleDateFormat("yyyy-MM-dd'T'HH:mm", Locale.US).apply { timeZone = tz }
-            val dispFmt = SimpleDateFormat("h:mm a", Locale.getDefault()).apply { timeZone = tz }
+            val dispFmt = SimpleDateFormat("HH:mm", Locale.US).apply { timeZone = tz }
 
             val daily = root.optJSONObject("daily")
             val riseRaw = daily?.optJSONArray("sunrise")?.optString(0).orEmpty()

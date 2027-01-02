@@ -108,6 +108,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -1013,7 +1014,13 @@ private fun AlarmEditorContent(
     var snoozeMax by remember(initialAlarm) { mutableIntStateOf(initialAlarm.snoozeMaxCount) }
     var soundName by remember(initialAlarm) { mutableStateOf(initialAlarm.soundName) }
     var soundUri by remember(initialAlarm) { mutableStateOf(initialAlarm.soundUri) }
-    var bgColorArgb by remember(initialAlarm) { mutableLongStateOf(initialAlarm.bgColorArgb) }
+    var useCustomBgColor by remember(initialAlarm) { mutableStateOf(initialAlarm.bgColorArgb != 0L) }
+    var bgColorArgb by remember(initialAlarm) {
+        mutableLongStateOf(
+            if (initialAlarm.bgColorArgb != 0L) initialAlarm.bgColorArgb
+            else accent.toArgb().toLong() and 0xFFFFFFFFL
+        )
+    }
     var bgImageUri by remember(initialAlarm) { mutableStateOf(initialAlarm.bgImageUri) }
     var bgAnimation by remember(initialAlarm) { mutableStateOf(initialAlarm.bgAnimation) }
 
@@ -1051,7 +1058,7 @@ private fun AlarmEditorContent(
             snoozeMaxCount = snoozeMax,
             soundName = soundName,
             soundUri = soundUri,
-            bgColorArgb = bgColorArgb,
+            bgColorArgb = if (useCustomBgColor) bgColorArgb else 0L,
             bgImageUri = bgImageUri,
             bgAnimation = bgAnimation
         )
@@ -1451,11 +1458,31 @@ private fun AlarmEditorContent(
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Ring Background", style = MaterialTheme.typography.titleSmall)
-                HsvColorPicker(
-                    selectedColorArgb = bgColorArgb,
-                    onColorSelected = { bgColorArgb = it },
-                    modifier = Modifier.testTag("alarm_bg_color_picker")
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Custom Color", style = MaterialTheme.typography.titleSmall)
+                    Switch(
+                        checked = useCustomBgColor,
+                        onCheckedChange = { on ->
+                            useCustomBgColor = on
+                            if (on && bgColorArgb == 0L) {
+                                bgColorArgb = accent.toArgb().toLong() and 0xFFFFFFFFL
+                            }
+                        },
+                        colors = solsticeSwitchColors(),
+                        modifier = Modifier.testTag("alarm_bg_custom_color_toggle")
+                    )
+                }
+                if (useCustomBgColor) {
+                    HsvColorPicker(
+                        selectedColorArgb = bgColorArgb,
+                        onColorSelected = { bgColorArgb = it },
+                        modifier = Modifier.testTag("alarm_bg_color_picker")
+                    )
+                }
                 val safeBgImageUri = remember(context, bgImageUri) {
                     AlarmScheduler.parseSafeLocalMediaUri(context, bgImageUri)
                 }

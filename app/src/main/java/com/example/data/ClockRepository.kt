@@ -47,7 +47,7 @@ class ClockRepository(private val db: AppDatabase) {
                     snoozeMinutes = 5,
                     snoozeMaxCount = 3,
                     soundName = "Aurora",
-                    bgColorArgb = 0xFF1E1B4B,
+                    bgColorArgb = 0L,
                     bgAnimation = "aurora"
                 )
             )
@@ -62,7 +62,7 @@ class ClockRepository(private val db: AppDatabase) {
                     snoozeMinutes = 10,
                     snoozeMaxCount = -1,
                     soundName = "Morning Dew",
-                    bgColorArgb = 0xFF064E3B,
+                    bgColorArgb = 0L,
                     bgAnimation = "pulse"
                 )
             )
@@ -74,7 +74,7 @@ class ClockRepository(private val db: AppDatabase) {
                     durationMs = 25 * 60_000L,
                     remainingMs = 25 * 60_000L,
                     soundName = "Solar Chime",
-                    bgColorArgb = 0xFF0C4A6E,
+                    bgColorArgb = 0L,
                     bgAnimation = "ripple",
                     isSavedPreset = true
                 )
@@ -85,7 +85,7 @@ class ClockRepository(private val db: AppDatabase) {
                     durationMs = 4 * 60_000L,
                     remainingMs = 4 * 60_000L,
                     soundName = "Morning Dew",
-                    bgColorArgb = 0xFF450A0A,
+                    bgColorArgb = 0L,
                     bgAnimation = "pulse",
                     isSavedPreset = true
                 )
@@ -96,7 +96,7 @@ class ClockRepository(private val db: AppDatabase) {
                     durationMs = 10 * 60_000L,
                     remainingMs = 10 * 60_000L,
                     soundName = "Horizon",
-                    bgColorArgb = 0xFF1E1B4B,
+                    bgColorArgb = 0L,
                     bgAnimation = "stars",
                     isSavedPreset = true
                 )

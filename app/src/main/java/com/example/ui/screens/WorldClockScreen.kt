@@ -10,6 +10,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -74,8 +75,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -84,7 +83,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -107,6 +106,8 @@ import androidx.compose.ui.unit.sp
 import com.example.data.AppSettingsEntity
 import com.example.data.SavedCityEntity
 import com.example.ui.components.InteractiveWorldMap
+import com.example.ui.components.SolarDialSlider
+import com.example.ui.components.formatSolarOffsetLabel
 import com.example.ui.theme.CardDayBottom
 import com.example.ui.theme.CardDayMid
 import com.example.ui.theme.CardDayText
@@ -143,8 +144,9 @@ import com.example.world.WeatherDataSource
 import com.example.world.WeatherPreviewOverride
 import com.example.world.WorldCitiesData
 import com.example.world.WorldCity
+import kotlinx.coroutines.delay
+import kotlin.math.abs
 import kotlin.math.cos
-import kotlin.math.roundToInt
 import kotlin.math.sin
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -174,8 +176,8 @@ fun WorldClockScreen(
         )
     }
     var didAutoSelectDevice by remember { mutableStateOf(false) }
-    var timeOffsetHours by remember { mutableFloatStateOf(0f) }
-    var weatherOverride by remember { mutableStateOf(WeatherPreviewOverride.AUTO) }
+    var timeOffsetHours by remember { mutableDoubleStateOf(0.0) }
+    var dialResetTrigger by remember { mutableIntStateOf(0) }
     var useCelsius by remember(settings.useCelsius) { mutableStateOf(settings.useCelsius) }
     var zoomResetTrigger by remember { mutableIntStateOf(0) }
     var showSearchSheet by remember { mutableStateOf(false) }
@@ -203,36 +205,40 @@ fun WorldClockScreen(
         }
     }
 
-    val effectiveMillis = nowMillis + (timeOffsetHours * 3_600_000f).toLong()
+    val effectiveMillis = nowMillis + (timeOffsetHours * 3_600_000.0).toLong()
     val savedIds = remember(savedCities) { savedCities.map { it.id }.toSet() }
 
-    val solarInfo = remember(selectedCity, effectiveMillis / 15_000L) {
+    val solarInfo = remember(selectedCity, effectiveMillis / 15_000L, settings.use24Hour) {
         SolarCalculator.getSolarInfo(
             latitude = selectedCity.latitude,
             longitude = selectedCity.longitude,
             zoneId = selectedCity.zoneId,
-            epochMillis = effectiveMillis
+            epochMillis = effectiveMillis,
+            is24Hour = settings.use24Hour
         )
     }
 
-    val fallbackWeather = remember(selectedCity, effectiveMillis / 60_000L, solarInfo.isDaytime, weatherOverride) {
+    val fallbackWeather = remember(selectedCity, effectiveMillis / 60_000L, solarInfo.isDaytime) {
         OfflineWeatherEngine.estimateWeather(
             latitude = selectedCity.latitude,
             longitude = selectedCity.longitude,
             zoneId = selectedCity.zoneId,
             epochMillis = effectiveMillis,
             solarInfo = solarInfo,
-            override = weatherOverride
+            override = WeatherPreviewOverride.AUTO
         )
     }
 
-    LaunchedEffect(selectedCity.id, selectedCity.latitude, selectedCity.longitude, effectiveMillis / 300_000L, weatherOverride, refreshCounter) {
+    LaunchedEffect(selectedCity.id, selectedCity.latitude, selectedCity.longitude, effectiveMillis / 300_000L, refreshCounter) {
+        if (abs(timeOffsetHours) > 0.01) {
+            delay(140)
+        }
         isFetchingWeather = true
         val res = weatherRepository.fetchOrLoadWeather(
             city = selectedCity,
             targetEpochMillis = effectiveMillis,
             solarInfo = solarInfo,
-            override = weatherOverride,
+            override = WeatherPreviewOverride.AUTO,
             forceRefresh = refreshCounter > 0
         )
         resolvedWeather = res
@@ -265,12 +271,18 @@ fun WorldClockScreen(
                     style = MaterialTheme.typography.headlineMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
+                val homeCity = deviceCity ?: WorldCitiesData.cities.first { it.id == "dhaka" }
+                val focusHomeLive: () -> Unit = {
+                    selectedCity = homeCity
+                    if (abs(timeOffsetHours) > 0.01) dialResetTrigger++
+                    zoomResetTrigger++
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
                         onClick = {
                             if (weatherRepository.hasLocationPermission()) {
                                 onRefreshLocation()
-                                if (deviceCity != null) selectedCity = deviceCity
+                                focusHomeLive()
                                 refreshCounter++
                             } else {
                                 locationPermissionLauncher.launch(
@@ -294,7 +306,10 @@ fun WorldClockScreen(
                         )
                     }
                     IconButton(
-                        onClick = { refreshCounter++ },
+                        onClick = {
+                            focusHomeLive()
+                            refreshCounter++
+                        },
                         modifier = Modifier.testTag("world_refresh_weather_button")
                     ) {
                         if (isFetchingWeather) {
@@ -374,7 +389,7 @@ fun WorldClockScreen(
                         },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .aspectRatio(1.72f)
+                            .aspectRatio(1.32f)
                             .testTag("interactive_world_map")
                     )
 
@@ -490,16 +505,20 @@ fun WorldClockScreen(
             }
         }
 
-        // Solar Time Scrubber
+        // Endless 360° Cylindrical Solar Time Dial
         item(key = "time_scrubber") {
+            val isOffLive = abs(timeOffsetHours) >= 0.25
             Surface(
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(22.dp),
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(22.dp))
             ) {
-                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -516,37 +535,44 @@ fun WorldClockScreen(
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = if (timeOffsetHours == 0f) "Solar Preview: Live Now"
-                                else {
-                                    val h = timeOffsetHours.roundToInt()
-                                    val sign = if (h > 0) "+" else ""
-                                    "Solar Preview: ${sign}${h}h"
-                                },
+                                text = formatSolarOffsetLabel(timeOffsetHours),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                         }
-                        if (timeOffsetHours != 0f) {
+                        if (isOffLive) {
                             TextButton(
-                                onClick = { timeOffsetHours = 0f },
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
+                                onClick = {
+                                    selectedCity = deviceCity ?: WorldCitiesData.cities.first { it.id == "dhaka" }
+                                    dialResetTrigger++
+                                    zoomResetTrigger++
+                                },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                modifier = Modifier.testTag("world_time_reset_live")
                             ) {
                                 Text("LIVE", style = MaterialTheme.typography.labelSmall, color = visAccent)
                             }
+                        } else {
+                            Text(
+                                text = "360°",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                            )
                         }
                     }
-                    Slider(
-                        value = timeOffsetHours,
-                        onValueChange = { timeOffsetHours = it },
-                        valueRange = -12f..12f,
-                        steps = 23,
-                        colors = SliderDefaults.colors(
-                            thumbColor = visAccent,
-                            activeTrackColor = visAccent,
-                            activeTickColor = onAccent.copy(alpha = 0.4f),
-                            inactiveTrackColor = MaterialTheme.colorScheme.outline,
-                            inactiveTickColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
-                        ),
+                    SolarDialSlider(
+                        offsetHours = timeOffsetHours,
+                        nowMillis = nowMillis,
+                        referenceLatitude = selectedCity.latitude,
+                        referenceLongitude = selectedCity.longitude,
+                        accentColor = visAccent,
+                        resetTrigger = dialResetTrigger,
+                        onOffsetChange = { timeOffsetHours = it },
+                        onResetToLive = {
+                            selectedCity = deviceCity ?: WorldCitiesData.cities.first { it.id == "dhaka" }
+                            dialResetTrigger++
+                            zoomResetTrigger++
+                        },
                         modifier = Modifier.testTag("world_time_scrubber")
                     )
                 }
@@ -561,9 +587,8 @@ fun WorldClockScreen(
                 solarInfo = solarInfo,
                 weatherResult = activeWeatherResult,
                 useCelsius = useCelsius,
+                use24Hour = settings.use24Hour,
                 isSaved = selectedCity.id in savedIds,
-                weatherOverride = weatherOverride,
-                onOverrideChange = { weatherOverride = it },
                 onRefreshWeather = { refreshCounter++ },
                 onToggleSave = {
                     if (selectedCity.id in savedIds) onDeleteCity(selectedCity.id)
@@ -608,6 +633,7 @@ fun WorldClockScreen(
                 city = asWorldCity,
                 epochMillis = effectiveMillis,
                 useCelsius = useCelsius,
+                use24Hour = settings.use24Hour,
                 isSelected = selectedCity.id == saved.id,
                 onClick = { selectedCity = asWorldCity },
                 onDelete = { onDeleteCity(saved.id) }
@@ -669,6 +695,7 @@ fun WorldClockScreen(
         ) {
             CitySearchSheet(
                 epochMillis = effectiveMillis,
+                use24Hour = settings.use24Hour,
                 onCityPicked = { picked ->
                     selectedCity = picked
                     showSearchSheet = false
@@ -686,9 +713,8 @@ private fun AtmosphericCityCard(
     solarInfo: SolarInfo,
     weatherResult: ResolvedWeatherResult,
     useCelsius: Boolean,
+    use24Hour: Boolean,
     isSaved: Boolean,
-    weatherOverride: WeatherPreviewOverride,
-    onOverrideChange: (WeatherPreviewOverride) -> Unit,
     onRefreshWeather: () -> Unit,
     onToggleSave: () -> Unit
 ) {
@@ -732,7 +758,7 @@ private fun AtmosphericCityCard(
     )
 
     val timeStr = SolarCalculator.formatLocalTime(
-        epochMillis, city.zoneId, city.longitude, is24Hour = false, showSeconds = true
+        epochMillis, city.zoneId, city.longitude, is24Hour = use24Hour, showSeconds = true
     )
     val dateStr = SolarCalculator.formatShortDate(epochMillis, city.zoneId, city.longitude)
     val offsetStr = SolarCalculator.getRelativeOffsetLabel(epochMillis, city.zoneId, city.longitude)
@@ -982,9 +1008,8 @@ private fun AtmosphericCityCard(
                     onClick = onRefreshWeather,
                     shape = RoundedCornerShape(50),
                     color = badgeBg,
-                    modifier = Modifier
-                        .border(1.dp, badgeFg.copy(alpha = 0.45f), RoundedCornerShape(50))
-                        .testTag("weather_updated_badge")
+                    border = BorderStroke(1.dp, badgeFg.copy(alpha = 0.45f)),
+                    modifier = Modifier.testTag("weather_updated_badge")
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -1011,7 +1036,7 @@ private fun AtmosphericCityCard(
                             WeatherDataSource.OFFLINE_CLIMATE_MODEL -> Unit
                         }
                         Text(
-                            text = weatherResult.formatUpdatedBadge(),
+                            text = weatherResult.formatUpdatedBadge(is24Hour = use24Hour),
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                             color = badgeFg
                         )
@@ -1025,46 +1050,20 @@ private fun AtmosphericCityCard(
                 ) {
                     WeatherStatPill(Icons.Outlined.WaterDrop, "${weatherInfo.humidityPercent}%", "Humidity", primaryText, Modifier.weight(1f))
                     WeatherStatPill(Icons.Rounded.Air, "${weatherInfo.windKmh} km/h", "Wind", primaryText, Modifier.weight(1f))
-                    WeatherStatPill(Icons.Outlined.WbTwilight, weatherResult.sunriseText ?: solarInfo.sunriseText, "Rise", primaryText, Modifier.weight(1f))
-                    WeatherStatPill(Icons.Outlined.NightsStay, weatherResult.sunsetText ?: solarInfo.sunsetText, "Set", primaryText, Modifier.weight(1f))
-                }
-
-                // Weather Atmosphere Preview Selector
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = "Preview sky:",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = secondaryText
+                    WeatherStatPill(
+                        Icons.Outlined.WbTwilight,
+                        weatherResult.sunriseText?.let { SolarCalculator.formatTimeForClockMode(it, use24Hour) } ?: solarInfo.sunriseText,
+                        "Rise",
+                        primaryText,
+                        Modifier.weight(1f)
                     )
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(WeatherPreviewOverride.entries) { mode ->
-                            val selected = weatherOverride == mode
-                            Surface(
-                                onClick = { onOverrideChange(mode) },
-                                shape = RoundedCornerShape(50),
-                                color = if (selected) accentTint else Color.Black.copy(alpha = 0.25f),
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .height(34.dp)
-                                    .testTag("weather_preview_${mode.name.lowercase()}")
-                            ) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier.padding(horizontal = 12.dp)
-                                ) {
-                                    Text(
-                                        text = mode.label,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (selected) {
-                                            contrastingOnColor(accentTint)
-                                        } else {
-                                            primaryText
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    WeatherStatPill(
+                        Icons.Outlined.NightsStay,
+                        weatherResult.sunsetText?.let { SolarCalculator.formatTimeForClockMode(it, use24Hour) } ?: solarInfo.sunsetText,
+                        "Set",
+                        primaryText,
+                        Modifier.weight(1f)
+                    )
                 }
             }
         }
@@ -1112,15 +1111,16 @@ private fun SavedCityRow(
     city: WorldCity,
     epochMillis: Long,
     useCelsius: Boolean,
+    use24Hour: Boolean,
     isSelected: Boolean,
     onClick: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val solar = SolarCalculator.getSolarInfo(city.latitude, city.longitude, city.zoneId, epochMillis)
+    val solar = SolarCalculator.getSolarInfo(city.latitude, city.longitude, city.zoneId, epochMillis, is24Hour = use24Hour)
     val weather = OfflineWeatherEngine.estimateWeather(
         city.latitude, city.longitude, city.zoneId, epochMillis, solar
     )
-    val timeStr = SolarCalculator.formatLocalTime(epochMillis, city.zoneId, city.longitude, showSeconds = false)
+    val timeStr = SolarCalculator.formatLocalTime(epochMillis, city.zoneId, city.longitude, is24Hour = use24Hour, showSeconds = false)
     val offsetStr = SolarCalculator.getRelativeOffsetLabel(epochMillis, city.zoneId, city.longitude)
 
     Surface(
@@ -1208,6 +1208,7 @@ private fun SavedCityRow(
 @Composable
 private fun CitySearchSheet(
     epochMillis: Long,
+    use24Hour: Boolean,
     onCityPicked: (WorldCity) -> Unit,
     onClose: () -> Unit
 ) {
@@ -1258,8 +1259,8 @@ private fun CitySearchSheet(
         Spacer(Modifier.height(10.dp))
         LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             items(filtered, key = { it.id }) { city ->
-                val solar = SolarCalculator.getSolarInfo(city.latitude, city.longitude, city.zoneId, epochMillis)
-                val t = SolarCalculator.formatLocalTime(epochMillis, city.zoneId, city.longitude)
+                val solar = SolarCalculator.getSolarInfo(city.latitude, city.longitude, city.zoneId, epochMillis, is24Hour = use24Hour)
+                val t = SolarCalculator.formatLocalTime(epochMillis, city.zoneId, city.longitude, is24Hour = use24Hour)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()

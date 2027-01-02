@@ -20,6 +20,7 @@ import com.example.data.WidgetPresetEntity
 import com.example.ui.components.RingAlertState
 import com.example.widgets.WidgetPinHelper
 import com.example.world.WorldCity
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,15 +31,17 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 class ClockViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = ClockRepository(AppDatabase.getInstance(application))
+    private val initialSettings = loadFastSettings(application)
 
     private val _nowMillis = MutableStateFlow(System.currentTimeMillis())
     val nowMillis: StateFlow<Long> = _nowMillis.asStateFlow()
 
     val settings: StateFlow<AppSettingsEntity> = repository.settings
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AppSettingsEntity())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), initialSettings)
 
     val alarms: StateFlow<List<AlarmEntity>> = repository.alarms
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -88,13 +91,18 @@ class ClockViewModel(application: Application) : AndroidViewModel(application) {
     private var stopwatchJob: Job? = null
 
     init {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             repository.ensureSeeded()
             repository.getEnabledAlarms().forEach { alarm ->
                 AlarmScheduler.scheduleAlarm(getApplication(), alarm)
             }
             if (weatherRepository.hasLocationPermission()) {
                 refreshDeviceLocation()
+            }
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.settings.collect { latest ->
+                saveFastSettings(getApplication(), latest)
             }
         }
         viewModelScope.launch {
@@ -110,47 +118,57 @@ class ClockViewModel(application: Application) : AndroidViewModel(application) {
                 val now = System.currentTimeMillis()
                 _nowMillis.value = now
                 // Check running timers for completion while app is foregrounded
-                timers.value.forEach { timer ->
-                    if (timer.isRunning && timer.endAtEpochMs in 1L..now) {
-                        AlarmScheduler.cancelTimer(getApplication(), timer.id)
-                        AlarmScheduler.stopPreview()
-                        val reset = timer.copy(isRunning = false, remainingMs = timer.durationMs, endAtEpochMs = 0L)
-                        repository.saveTimer(reset)
-                        _activeAlert.value = RingAlertState(
-                            title = timer.label.ifBlank { "Time's Up" },
-                            displayTime = "00:00",
-                            isTimer = true,
-                            bgColorArgb = timer.bgColorArgb,
-                            bgImageUri = timer.bgImageUri,
-                            bgAnimation = timer.bgAnimation,
-                            soundName = timer.soundName,
-                            soundUri = timer.soundUri,
-                            waveformEnabled = settings.value.ringWaveformEnabled,
-                            notifId = timer.id.toInt() + 800,
-                            vibrate = true,
-                            durationLabel = AlarmScheduler.formatDurationCompact(timer.durationMs)
-                        )
+                val currentTimers = timers.value
+                var hasRunningTimer = false
+                currentTimers.forEach { timer ->
+                    if (timer.isRunning) {
+                        hasRunningTimer = true
+                        if (timer.endAtEpochMs in 1L..now) {
+                            AlarmScheduler.cancelTimer(getApplication(), timer.id)
+                            AlarmScheduler.stopPreview()
+                            val reset = timer.copy(isRunning = false, remainingMs = timer.durationMs, endAtEpochMs = 0L)
+                            repository.saveTimer(reset)
+                            _activeAlert.value = RingAlertState(
+                                title = timer.label.ifBlank { "Time's Up" },
+                                displayTime = "00:00",
+                                isTimer = true,
+                                bgColorArgb = timer.bgColorArgb,
+                                bgImageUri = timer.bgImageUri,
+                                bgAnimation = timer.bgAnimation,
+                                soundName = timer.soundName,
+                                soundUri = timer.soundUri,
+                                waveformEnabled = settings.value.ringWaveformEnabled,
+                                notifId = timer.id.toInt() + 800,
+                                vibrate = true,
+                                durationLabel = AlarmScheduler.formatDurationCompact(timer.durationMs)
+                            )
+                        }
                     }
                 }
-                delay(250L)
+                delay(if (hasRunningTimer) 250L else 1000L)
             }
         }
     }
 
     // ==================== LOCATION & WEATHER ====================
     fun refreshDeviceLocation() {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             val found = weatherRepository.getCurrentDeviceCity()
             if (found != null) {
                 _deviceCity.value = found
                 val curr = settings.value
-                repository.saveSettings(
-                    curr.copy(
+                val changed = curr.lastKnownCity != found.name ||
+                    abs(curr.lastKnownLat - found.latitude) > 0.005 ||
+                    abs(curr.lastKnownLon - found.longitude) > 0.005
+                if (changed) {
+                    val updated = curr.copy(
                         lastKnownLat = found.latitude,
                         lastKnownLon = found.longitude,
                         lastKnownCity = found.name
                     )
-                )
+                    saveFastSettings(getApplication(), updated)
+                    repository.saveSettings(updated)
+                }
             }
         }
     }
@@ -158,20 +176,84 @@ class ClockViewModel(application: Application) : AndroidViewModel(application) {
     fun setLocationTracking(enabled: Boolean) {
         viewModelScope.launch {
             val curr = settings.value
-            repository.saveSettings(curr.copy(locationTrackingEnabled = enabled, locationPromptHandled = true))
+            val updated = curr.copy(locationTrackingEnabled = enabled, locationPromptHandled = true)
+            saveFastSettings(getApplication(), updated)
+            repository.saveSettings(updated)
             if (enabled) refreshDeviceLocation()
         }
     }
 
     fun dismissLocationPrompt() {
         viewModelScope.launch {
-            repository.saveSettings(settings.value.copy(locationPromptHandled = true))
+            val updated = settings.value.copy(locationPromptHandled = true)
+            saveFastSettings(getApplication(), updated)
+            repository.saveSettings(updated)
         }
     }
 
     // ==================== SETTINGS ====================
     fun updateSettings(newSettings: AppSettingsEntity) {
+        saveFastSettings(getApplication(), newSettings)
         viewModelScope.launch { repository.saveSettings(newSettings) }
+    }
+
+    companion object {
+        private const val FAST_PREFS_NAME = "solstice_fast_prefs"
+
+        private fun loadFastSettings(context: Context): AppSettingsEntity {
+            val defaults = AppSettingsEntity()
+            val prefs = context.getSharedPreferences(FAST_PREFS_NAME, Context.MODE_PRIVATE)
+            if (!prefs.contains("accent_argb")) return defaults
+            return defaults.copy(
+                accentColorArgb = prefs.getLong("accent_argb", defaults.accentColorArgb),
+                globalBgImageUri = prefs.getString("bg_image_uri", defaults.globalBgImageUri).orEmpty(),
+                globalBgOpacity = prefs.getFloat("bg_opacity", defaults.globalBgOpacity),
+                globalBgAnimation = prefs.getString("bg_anim", defaults.globalBgAnimation) ?: defaults.globalBgAnimation,
+                defaultSoundName = prefs.getString("default_sound_name", defaults.defaultSoundName) ?: defaults.defaultSoundName,
+                defaultSoundUri = prefs.getString("default_sound_uri", defaults.defaultSoundUri).orEmpty(),
+                vibrateDefault = prefs.getBoolean("vibrate_default", defaults.vibrateDefault),
+                use24Hour = prefs.getBoolean("use_24h", defaults.use24Hour),
+                useCelsius = prefs.getBoolean("use_celsius", defaults.useCelsius),
+                locationTrackingEnabled = prefs.getBoolean("loc_tracking", defaults.locationTrackingEnabled),
+                locationPromptHandled = prefs.getBoolean("loc_prompt_handled", defaults.locationPromptHandled),
+                lastKnownLat = java.lang.Double.longBitsToDouble(
+                    prefs.getLong("last_lat_bits", java.lang.Double.doubleToRawLongBits(defaults.lastKnownLat))
+                ),
+                lastKnownLon = java.lang.Double.longBitsToDouble(
+                    prefs.getLong("last_lon_bits", java.lang.Double.doubleToRawLongBits(defaults.lastKnownLon))
+                ),
+                lastKnownCity = prefs.getString("last_city", defaults.lastKnownCity) ?: defaults.lastKnownCity,
+                isDarkMode = prefs.getBoolean("is_dark_mode", defaults.isDarkMode),
+                useCustomBgColor = prefs.getBoolean("use_custom_bg", defaults.useCustomBgColor),
+                customBgColorArgb = prefs.getLong("custom_bg_argb", defaults.customBgColorArgb),
+                globalBgAnimationEnabled = prefs.getBoolean("bg_anim_enabled", defaults.globalBgAnimationEnabled),
+                ringWaveformEnabled = prefs.getBoolean("ring_waveform", defaults.ringWaveformEnabled)
+            )
+        }
+
+        private fun saveFastSettings(context: Context, s: AppSettingsEntity) {
+            context.getSharedPreferences(FAST_PREFS_NAME, Context.MODE_PRIVATE).edit()
+                .putLong("accent_argb", s.accentColorArgb)
+                .putString("bg_image_uri", s.globalBgImageUri)
+                .putFloat("bg_opacity", s.globalBgOpacity)
+                .putString("bg_anim", s.globalBgAnimation)
+                .putString("default_sound_name", s.defaultSoundName)
+                .putString("default_sound_uri", s.defaultSoundUri)
+                .putBoolean("vibrate_default", s.vibrateDefault)
+                .putBoolean("use_24h", s.use24Hour)
+                .putBoolean("use_celsius", s.useCelsius)
+                .putBoolean("loc_tracking", s.locationTrackingEnabled)
+                .putBoolean("loc_prompt_handled", s.locationPromptHandled)
+                .putLong("last_lat_bits", java.lang.Double.doubleToRawLongBits(s.lastKnownLat))
+                .putLong("last_lon_bits", java.lang.Double.doubleToRawLongBits(s.lastKnownLon))
+                .putString("last_city", s.lastKnownCity)
+                .putBoolean("is_dark_mode", s.isDarkMode)
+                .putBoolean("use_custom_bg", s.useCustomBgColor)
+                .putLong("custom_bg_argb", s.customBgColorArgb)
+                .putBoolean("bg_anim_enabled", s.globalBgAnimationEnabled)
+                .putBoolean("ring_waveform", s.ringWaveformEnabled)
+                .apply()
+        }
     }
 
     // ==================== ALERTS ====================

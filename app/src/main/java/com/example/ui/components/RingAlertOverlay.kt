@@ -85,7 +85,7 @@ fun RingAlertOverlay(
     val context = LocalContext.current
     val accent = LocalSolsticeAccent.current
     val onAccent = LocalSolsticeOnAccent.current
-    val bgColor = Color(state.bgColorArgb)
+    val bgColor = if (state.bgColorArgb == 0L) accent else Color(state.bgColorArgb)
     val onBg = contrastingOnColor(bgColor)
 
     val resolvedAnim = remember(state.bgAnimation) { normalizeAnimationKey(state.bgAnimation) }

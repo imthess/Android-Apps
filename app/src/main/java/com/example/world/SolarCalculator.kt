@@ -98,11 +98,22 @@ object SolarCalculator {
         return asin(sinAlt.coerceIn(-1.0, 1.0)) * RAD_TO_DEG
     }
 
+    object SubsolarHelper {
+        fun shiftLongitude(base: SubsolarPoint, deltaHours: Double): SubsolarPoint {
+            var lon = base.longitude - deltaHours * 15.0
+            lon %= 360.0
+            if (lon > 180.0) lon -= 360.0
+            if (lon < -180.0) lon += 360.0
+            return SubsolarPoint(base.latitude, lon)
+        }
+    }
+
     fun getSolarInfo(
         latitude: Double,
         longitude: Double,
         zoneId: String,
-        epochMillis: Long
+        epochMillis: Long,
+        is24Hour: Boolean = false
     ): SolarInfo {
         val subsolar = getSubsolarPoint(epochMillis)
         val altitude = getSolarAltitudeDeg(latitude, longitude, subsolar)
@@ -138,7 +149,7 @@ object SolarCalculator {
                 val noonAdjusted = solarNoonLocal - (eqMin / 60.0)
                 val riseH = normalizeHour(noonAdjusted - haDeg / 15.0)
                 val setH = normalizeHour(noonAdjusted + haDeg / 15.0)
-                formatDecimalHour(riseH) to formatDecimalHour(setH)
+                formatDecimalHour(riseH, is24Hour) to formatDecimalHour(setH, is24Hour)
             }
         }
 
@@ -252,10 +263,29 @@ object SolarCalculator {
         return out
     }
 
-    private fun formatDecimalHour(hourDecimal: Double): String {
+    fun formatTimeForClockMode(raw: String, is24Hour: Boolean): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return raw
+        val candidates = listOf(
+            SimpleDateFormat("HH:mm", Locale.US),
+            SimpleDateFormat("h:mm a", Locale.US),
+            SimpleDateFormat("h:mm a", Locale.getDefault())
+        )
+        val parsed = candidates.firstNotNullOfOrNull { fmt ->
+            fmt.isLenient = false
+            runCatching { fmt.parse(trimmed) }.getOrNull()
+        } ?: return raw
+        val outPattern = if (is24Hour) "HH:mm" else "h:mm a"
+        return SimpleDateFormat(outPattern, Locale.getDefault()).format(parsed)
+    }
+
+    private fun formatDecimalHour(hourDecimal: Double, is24Hour: Boolean): String {
         val totalMin = (hourDecimal * 60.0).roundToInt() % 1440
         val h24 = (totalMin / 60) % 24
         val m = totalMin % 60
+        if (is24Hour) {
+            return "${h24.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}"
+        }
         val amPm = if (h24 >= 12) "PM" else "AM"
         val h12 = when {
             h24 == 0 -> 12

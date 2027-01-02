@@ -92,6 +92,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -745,7 +746,7 @@ private fun TimerCard(
                         style = Stroke(width = stroke, cap = StrokeCap.Round)
                     )
                 }
-                val swatchColor = Color(timer.bgColorArgb)
+                val swatchColor = if (timer.bgColorArgb == 0L) LocalSolsticeAccent.current else Color(timer.bgColorArgb)
                 val badgeTint = if (swatchColor == Color.Black || swatchColor == Color.White) {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 } else {
@@ -832,7 +833,13 @@ private fun TimerEditorContent(
     var inlineEditFocus by remember { mutableStateOf<InlineTimeSegment?>(null) }
     var soundName by remember(initial) { mutableStateOf(initial.soundName) }
     var soundUri by remember(initial) { mutableStateOf(initial.soundUri) }
-    var bgColorArgb by remember(initial) { mutableLongStateOf(initial.bgColorArgb) }
+    var useCustomBgColor by remember(initial) { mutableStateOf(initial.bgColorArgb != 0L) }
+    var bgColorArgb by remember(initial) {
+        mutableLongStateOf(
+            if (initial.bgColorArgb != 0L) initial.bgColorArgb
+            else accent.toArgb().toLong() and 0xFFFFFFFFL
+        )
+    }
     var bgImageUri by remember(initial) { mutableStateOf(initial.bgImageUri) }
     var bgAnimation by remember(initial) { mutableStateOf(initial.bgAnimation) }
 
@@ -861,7 +868,7 @@ private fun TimerEditorContent(
             endAtEpochMs = 0L,
             soundName = soundName,
             soundUri = soundUri,
-            bgColorArgb = bgColorArgb,
+            bgColorArgb = if (useCustomBgColor) bgColorArgb else 0L,
             bgImageUri = bgImageUri,
             bgAnimation = bgAnimation,
             isSavedPreset = true
@@ -1000,11 +1007,31 @@ private fun TimerEditorContent(
         Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Finish Background", style = MaterialTheme.typography.titleSmall)
-                HsvColorPicker(
-                    selectedColorArgb = bgColorArgb,
-                    onColorSelected = { bgColorArgb = it },
-                    modifier = Modifier.testTag("timer_bg_color_picker")
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Custom Color", style = MaterialTheme.typography.titleSmall)
+                    Switch(
+                        checked = useCustomBgColor,
+                        onCheckedChange = { on ->
+                            useCustomBgColor = on
+                            if (on && bgColorArgb == 0L) {
+                                bgColorArgb = accent.toArgb().toLong() and 0xFFFFFFFFL
+                            }
+                        },
+                        colors = solsticeSwitchColors(),
+                        modifier = Modifier.testTag("timer_bg_custom_color_toggle")
+                    )
+                }
+                if (useCustomBgColor) {
+                    HsvColorPicker(
+                        selectedColorArgb = bgColorArgb,
+                        onColorSelected = { bgColorArgb = it },
+                        modifier = Modifier.testTag("timer_bg_color_picker")
+                    )
+                }
                 val safeBgImageUri = remember(context, bgImageUri) {
                     AlarmScheduler.parseSafeLocalMediaUri(context, bgImageUri)
                 }
