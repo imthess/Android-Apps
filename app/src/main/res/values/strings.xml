@@ -1,0 +1,26 @@
+<resources>
+    <string name="app_name">Clock</string>
+    <string name="widget_analog_description">Customizable analog clock widget</string>
+    <string name="widget_digital_description">Customizable digital clock widget</string>
+    <string name="widget_timer_description">Customizable countdown timer widget</string>
+    <string name="widget_stopwatch_description">Customizable stopwatch widget</string>
+    <string name="alarms_section_title">Alarms</string>
+    <string name="alarms_select">Select</string>
+    <string name="alarms_select_all">Select all</string>
+    <string name="alarms_clear_selection">Clear</string>
+    <string name="alarms_exit_selection">Exit selection mode</string>
+    <string name="alarms_selected_count">%1$d selected</string>
+    <string name="alarms_turn_on">Turn on</string>
+    <string name="alarms_turn_off">Turn off</string>
+    <string name="alarms_delete">Delete</string>
+    <string name="alarms_delete_confirm_title">Delete %1$d alarms?</string>
+    <string name="alarms_delete_confirm_title_single">Delete 1 alarm?</string>
+    <string name="alarms_delete_confirm_body">Selected alarms will be permanently removed.</string>
+    <string name="timers_section_title">Timers</string>
+    <string name="timers_start">Start</string>
+    <string name="timers_pause">Pause</string>
+    <string name="timers_delete_confirm_title">Delete %1$d timers?</string>
+    <string name="timers_delete_confirm_title_single">Delete 1 timer?</string>
+    <string name="timers_delete_confirm_body">Selected timers will be permanently removed.</string>
+    <string name="action_cancel">Cancel</string>
+</resources>

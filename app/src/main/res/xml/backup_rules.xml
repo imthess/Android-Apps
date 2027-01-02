@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <exclude domain="database" path="solstice_clock.db" />
+    <exclude domain="database" path="solstice_clock.db-wal" />
+    <exclude domain="database" path="solstice_clock.db-shm" />
+    <exclude domain="sharedpref" path="." />
+</full-backup-content>

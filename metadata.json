@@ -1,0 +1,6 @@
+{
+  "name": "Clock",
+  "description": "Clock app with customizable alarms and timers (including bulk multi-select), stopwatch with saved runs, interactive day-night world map with live/offline weather, full custom theme colors, waveform sync, and minimal home screen widgets.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
